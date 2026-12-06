@@ -228,6 +228,7 @@ export class Game {
   bindEvents() {
     const inp = this.input;
     inp.onLockChange = (locked) => this.onLockChange(locked);
+    inp.onLockError = () => this.onLockError();
     // a click / tap on the game view starts or resumes play
     this.canvas.addEventListener('pointerdown', () => this.onViewClick());
     if (this.hud.prompt) this.hud.prompt.addEventListener('pointerdown', () => this.onViewClick());
@@ -248,7 +249,22 @@ export class Game {
       else if (this.match && this.match.state === 'warmup') this.beginMatch();
       return;
     }
+    if (this.input.freeLook) {
+      if (this.state === 'paused' || (this.match && this.match.state === 'warmup')) this.enterPlay();
+      return;
+    }
     if (!this.input.locked) this.input.requestLock();
+  }
+
+  /** The page frame refuses pointer lock: play with a free mouse (aim by moving over the view). */
+  onLockError() {
+    if (this.input.isTouch || this.input.freeLook) return;
+    this.input.freeLook = true;
+    if (this.state === 'loading' || this.state === 'menu') return;
+    if (this.state === 'paused' && this.menu.open) return;
+    this.input.clear();
+    this.enterPlay();
+    this.hud.toast('MOUSE LOCK UNAVAILABLE - FREE AIM', '#ffd23a');
   }
 
   onLockChange(locked) {
@@ -457,7 +473,7 @@ export class Game {
   resume() {
     this.menu.hide();
     this.hud.show(true);
-    if (this.input.isTouch) {
+    if (this.input.isTouch || this.input.freeLook) {
       this.enterPlay();
       return;
     }

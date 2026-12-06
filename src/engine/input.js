@@ -39,6 +39,11 @@ export class Input {
     this.isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
     this.touch = { moveX: 0, moveY: 0, active: false, buttons: new Set(), pressed: new Set(), released: new Set() };
     this.onLockChange = null;
+    // free-aim fallback for frames that refuse pointer lock (sandboxed iframes)
+    this.onLockError = null;
+    this.freeLook = false;
+    this.everLocked = false;
+    this._lockErrT = 0;
     this.lastUnlock = 0;
 
     window.addEventListener('keydown', (e) => {
@@ -69,7 +74,7 @@ export class Input {
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
-      if (!this.locked || !this.enabled) return;
+      if (!(this.locked || this.freeLook) || !this.enabled) return;
       const mx = e.movementX || 0;
       const my = e.movementY || 0;
       // discard browser glitch spikes
@@ -88,7 +93,10 @@ export class Input {
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === canvas;
-      if (!this.locked) {
+      if (this.locked) {
+        this.everLocked = true;
+        this.freeLook = false;
+      } else {
         this.lastUnlock = performance.now();
         this.mouseButtons.clear();
       }
@@ -96,15 +104,28 @@ export class Input {
     });
     document.addEventListener('pointerlockerror', () => {
       this.locked = false;
+      this.lockFailed();
     });
   }
 
   shouldCapture() {
-    return this.locked || this.isTouch || document.activeElement === document.body;
+    return this.locked || this.freeLook || this.isTouch || document.activeElement === document.body;
+  }
+
+  /** A lock request failed. If the lock never worked this session the frame refuses it: switch to free aim. */
+  lockFailed() {
+    clearTimeout(this._lockErrT);
+    this._lockErrT = setTimeout(() => {
+      if (!this.locked && !this.everLocked && !this.freeLook && this.onLockError) this.onLockError();
+    }, 300);
   }
 
   requestLock() {
     if (this.isTouch || this.locked) return;
+    if (!this.canvas.requestPointerLock) {
+      this.lockFailed();
+      return;
+    }
     // Chrome refuses re-lock within ~1s of an exit
     try {
       const p = this.canvas.requestPointerLock({ unadjustedMovement: true });
@@ -112,14 +133,18 @@ export class Input {
         p.catch(() => {
           try {
             const p2 = this.canvas.requestPointerLock();
-            if (p2 && p2.catch) p2.catch(() => {});
-          } catch (e) {}
+            if (p2 && p2.catch) p2.catch(() => this.lockFailed());
+          } catch (e) {
+            this.lockFailed();
+          }
         });
       }
     } catch (e) {
       try {
         this.canvas.requestPointerLock();
-      } catch (e2) {}
+      } catch (e2) {
+        this.lockFailed();
+      }
     }
   }
 

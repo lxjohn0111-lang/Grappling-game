@@ -47,7 +47,7 @@ export class Player {
     const inp = game.input;
     const f = this.fighter;
     const I = f.input;
-    const active = game.state === 'playing' && f.alive && (inp.locked || inp.isTouch);
+    const active = game.state === 'playing' && f.alive && (inp.locked || inp.freeLook || inp.isTouch);
     if (!active) {
       I.mx = I.mz = 0;
       I.jump = I.jumpPressed = I.crouch = I.fire = I.firePressed = I.reel = I.reload = I.swap = I.grenade = I.melee = I.zoom = false;
